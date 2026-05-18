@@ -1,0 +1,103 @@
+Summary
+
+Introduction page 4
+Robot Description page 5
+Project details page 7
+Conclusion page 11
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Introduction:
+
+The goal of our project is to program The RoboMaster so that it can deliver parcels to specific addresses. In order to achieve it we have several aspects that we have to follow.
+-The robot has to move around in specific areas. The areas consists of a warehouse, a street network and several addresses.
+-The robot must start in the warehouse where the 4 packages are located
+-Each parcel is marked with a letter, in our case its H, B, E, M.
+
+Schematic of the area of operation.
+
+
+Robot description:
+
+The robot we used is the DJI RoboMaster EP core. A picture of the robot we used is presented below.
+
+The robot is composed of 2 main parts:
+-Chassis: A robust and mobile platform with omnidirectional wheels, enabling precise movements in any direction. The design is sleek and functional, emphasizing durability.
+-Robotic Arm: Capable of moving upwards, downwards, forward and backward. The gripper is able to securely hold a parcel to move it around.
+
+
+
+
+
+
+
+Its main features are the following:
+-Omnidirectional Mobility:
+Equipped with Mecanum wheels for seamless multidirectional movement, allowing intricate maneuvers and agility in confined spaces.
+-Robust AI Programming Capabilities:
+Supports AI functions like object recognition, gesture recognition, and line tracking.
+Fully compatible with programming languages such as Python and Scratch.
+-Powerful Controller & Sensors:
+Comes with a high-performance control module that ensures precise execution of commands.
+Includes cameras, distance sensors, and gyroscopes for real-world interaction and navigation.
+-High-Quality Camera System:
+Equipped with an HD camera for video streaming and computer vision tasks. The camera can be adjusted for multiple angles.
+
+
+
+
+
+
+
+
+
+
+Project details:
+
+
+
+In the first part of the project the robot starts in the warehouse with 4 parcels with each of them having a letter allocated to it, in our project we will use the letters H, B, E, M. In order to start the program we must clap twice, afterwards the robot turns 90° to the left and begins to listen for claps. Each parcel has a specific clapping code in order for the robot to pick the requested parcel. 
+-two claps once : it is the parcel H that must be delivered. 
+-two claps twice : it is the parcel B that must be delivered. 
+-three claps once : it is the parcel E that must be delivered. 
+-three claps twice : it is the parcel M that must be delivered.
+
+In order for the robot to recognize more than 3 consecutive claps, we set up a timer of 8 seconds after the initial first claps. During those 8 seconds the robot waits for additional claps. If it doesn’t hear any additional claps it will start looking for the parcel with the initial claps. For example if we clap twice and in the next 8 seconds we don’t clap another two times, the robot will go look for parcel H. However if we clap two more times during the 8 seconds buffer period, the robot will look for parcel B. It will then inform the user with a color code as well as with a specific sound in order to tell for which parcel it will go.
+
+After the robot has successfully identified the number of claps and the respective parcel, it will proceed to move forward until the distance between the front of the robot and the parcel in front of it is approximately 30 cm. This is achieved through the use of an infrared sensor located at the front of the robot. The robot then proceeds by identified the letter located on the parcel via its camera. If the parcel matches the number of claps recorded previously, it will reach out its robotic arm, open it, and pick up the parcel from the top and go back with the parcel in the arm. However if the parcel in front of the robot does not match the claps it will start slowly moving to the right until it has identified the right package.
+
+
+Starting position in the warehouse
+
+
+In the second part after successfully taking the right package it will go backwards a couple of centimeters and then translate by 90° to the right. We will then proceed to show it the path it has to take to deliver the parcel through the usage of several letters in a certain order. In order to validate the path we will also show a letter at the end. Afterwards, it will look for the first letter we showed him in our case the letter A and he will start following the blue line until it reaches the first intersection. Once at the first intersection it will look for the next letter we showed him previously, for example the letter C. If it sees the letter it will continue its route, if not it will turn 90° to the left and scan the next letters until it finds the right one. Afterwards it will meet several other intersections before reaching its final drop of point. In order to drop the parcel, each drop off spot has a number allocated to it which was shown to the robot at the warehouse. On the way to its destination, there will be “stop lights”. If the letter R is in the robot’s view, the robot will stop. If the letter G is in the robot’s view, the robot will continue on its path. 
+
+
+
+Example of an intersection
+
+
+
+In the third and final part, the robot will have to make his way back to the warehouse. In order to do it he will first turn 180° from the drop off point to be in front of the blue and red line, however this time he will follow the red line using the exact same path as for the delivery. Once back to the warehouse he will beep and the program will end.
+
+
+
+
+Conclusion:
+
+To conclude, our program was successful for completing the project. We found this project very compelling, although we encountered several challenges during the development and programming stages. One of the main issues was the robot's inability to consistently execute the program. It frequently became stuck on a specific task or step, which made it unable to continue the rest. We also had issues with the camera, as the robot wasn’t always recognizing letters or lines due to poor lighting conditions. We dealt aswell with a variety of connectivity issues, with some robots failing to establish a proper connection, some had problems with the robotic arm being motionless and some were completely not moving altogether . Despite these setbacks, we found a robot that was somewhat working even though we spent a lot of time each session calibrating it. Overall as previously stated we enjoyed the project for the most part and we are satisfied with the final result.
+
+

@@ -1,0 +1,64 @@
+Escape Game Concept : “The Bank Heist”
+Features
+The player is a master thief inside a high-security bank. To unlock the vault and claim the fortune inside, they must crack multiple security systems and solve banking-related mini-games. Each completed mini-game disables a security measure, bringing them closer to opening the vault and securing the money.
+Gameplay Overview : 
+1. The player starts inside the bank, facing a secured vault.  
+2. They must solve mini-games to disable security systems.  
+3. Each completed mini-game brings them closer to unlocking the vault.  
+4. Once all security measures are deactivated, the vault opens, and the player claims the money.  
+5. Game-Over : if the player loses, they 'll be caught by the police. 
+List of Mini-Games : 
+Vault Security Code
+The security system of the vault is protected by a multi-digit code. The player must crack it by entering different numbers. After each attempt, the system provides hints to help them get closer to the correct code : 
+The vault lock displays a set of blank spaces representing the unknown code (e.g., _ _ _ _).
+The player enters a full multi-digit guess (e.g., 5732).
+The system provides hints for each digit : if a digit is correct and in the right place, it turns green. If a digit is correct but in the wrong place, it turns yellow. If a digit is incorrect, it turns red and must be changed in the next guess.
+The player must use the feedback to refine their guesses.
+The game continues until the player enters the exact correct code within 5 guesses.
+
+
+Bank Security Riddle Challenge
+The bank’s security system is locked with a series of riddles. To disable it, the player must answer each riddle correctly : 
+The system presents a riddle on the screen.  
+ The player must type their answer and submit it.  
+If the answer is correct, the system moves to the next riddle.  
+ If the answer is wrong, the player must try again.  
+The game provides no hints, but the player can keep guessing.  
+The player must solve three riddles to bypass the security system within 2 mistakes.
+AI Security Override 
+Lastly, to bypass the system, the player must defeat an AI protecting the bank. To do so, the player must beat the AI in a game of tic tac toe. The player must beat the AI to bypass the system and finally access the bank’s fortune : 
+ The game begins with a 3x3 Tic-Tac-Toe board displayed on the screen.  
+The player plays as X, while the AI plays as O.  
+The player and AI take turns placing their marks on the board.  
+The player must win three games in a row to fully override the security system.  
+If the AI wins or ties, the win streak resets, and the player must start over.  
+The game continues until the player successfully wins three consecutive matches, at which point the system is disabled, and they gain access to the bank’s fortune.
+
+Data Modeling
+To ensure the game functions properly, different types of data need to be stored and managed efficiently. The game uses dictionaries, lists, integers, booleans, and strings to organize information, track player progress, and manage gameplay mechanics. Below is a breakdown of the key data and the storage structures used for each.  
+ Player Progress and Game State (Dictionary)
+A dictionary is used to store the player's progress and key game state variables. This allows for quick access to different types of information within a single organized structure. 
+- Completed Mini-Games (List): Tracks which security challenges the player has already completed, preventing repetition.  
+- Vault Unlocked Status (Boolean): Indicates whether the vault is open (True) or still locked (False).  
+- Riddle Progress (Integer): Keeps count of how many riddles the player has answered correctly.  
+- Tic-Tac-Toe Wins (Integer): Tracks the number of consecutive wins against the AI, resetting if the player loses.  
+Using a dictionary allows all this related data to be grouped together with keys, making it easy to access and modify each aspect of the game state.  
+Vault Security Code (List & String)
+The vault security system requires the player to find a multi-digit code by entering different guesses. The game must store the secret code and track the player's progress.  
+- Correct Vault Code (String): Stores the actual multi-digit code the player must guess (e.g., "5732"). Since each digit must be checked individually, storing the code as a string allows for easy character-by-character comparison.
+- Player's Previous Guesses (List) : Keeps a history of past attempts, helping track progress and give feedback. A list keeps track of all previous attempts so the game can analyze them and provide hints.  
+- Number Of Guesses (Dictionary): Stores the amount of guesses and if it is more than 5 then the player loses.
+Bank Security Riddle Challenge (Dictionary & List)
+The riddle challenge requires storing both the riddles and the player's progress.  
+- Riddles and Answers (Dictionary): A dictionary maps each riddle (as a string) to its correct answer. This structure allows for easy matching between a riddle and its answer.  
+- Answered Riddles (List): Stores riddles the player has correctly solved to avoid repetition.  Once the player solves a riddle, it’s added to this list so the game does not repeat it.  
+- Number Of Mistakes (Dictionary): Stores the amount of mistakes and if it is more than 2 then the player loses.
+AI Security Override (List & Integer)
+The Tic-Tac-Toe mini-game requires tracking the game board and win progress.  
+- Game Board (List of Lists): Represents the 3x3 Tic-Tac-Toe grid where “X”, “O”, or an empty space ("  “) are stored. A 3x3 list structure allows for easy updating and checking of winning conditions.
+- Win Streak (Integer): Keeps track of consecutive wins, resetting if the player loses or ties.  The game requires the player to win three times in a row, so a simple number counter efficiently tracks progress.  
+- Number of Losses (Dictionary): Stores the amount of losses, and if the player loses once, the game is over (If it is a draw then we redo the game).
+
+
+
+

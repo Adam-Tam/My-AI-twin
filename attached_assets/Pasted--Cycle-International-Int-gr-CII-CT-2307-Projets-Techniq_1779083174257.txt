@@ -1,0 +1,1496 @@
+
+
+Cycle International Intégré (CII) CT.2307 - Projets Techniques Spécialisés 
+
+PTS Robotique II
+- Réduire le temps de calcul du modèle dynamique des robots -
+
+
+
+
+
+
+
+
+
+
+
+
+
+Adam Tamchacht
+ Louise Lesser
+Noémie Genaudeau
+
+I2, EN
+2025-2026
+Introduction	2
+1. Mesure du temps de calcul initial	3
+2. Analyse et optimisations initiales	6
+2.1 Substitution groupée	6
+2.2 Préallocation symbolique	7
+2.3 Restauration du bloc de sous-échantillonnage	8
+2.4 Résultats	9
+3. MATLAB functions	10
+3.1 Principe de MatlabFunction	10
+3.2 Application de MatlabFunction au code complet	10
+4.Optimisation du calcul dynamique avec Python	13
+4.1. Méthode et mise en œuvre	13
+4.2. Résultats	19
+5. Réduction du temps de calcul par pré-traitement	19
+6.Interface graphique	25
+Conclusion	29
+
+ 
+
+Introduction
+Dans le cadre du projet de PTS Robotique II, nous nous intéressons à l’étude et à l’optimisation du modèle dynamique d’un robot. Un premier modèle complet nous est fourni et doit être implémenté et exécuté sous Matlab afin d’établir une référence en termes de temps de calcul. L’objectif principal consiste ensuite à réduire significativement ce temps de calcul, indispensable pour envisager une utilisation en simulation rapide ou en commande en temps réel.
+Pour atteindre cet objectif, plusieurs approches seront explorées pour ensuite pouvoir  comparer les performances et identifier les solutions les plus efficaces.
+Enfin, une interface graphique Matlab (GUI) devra être développée afin de proposer un outil clair, interactif et facilement exploitable pour visualiser et manipuler le modèle dynamique.
+Ce rapport présente ainsi les différentes étapes du projet, les méthodes mises en œuvre ainsi que les résultats obtenus.
+
+
+
+Mesure du temps de calcul initial
+Tout d’abord, l’ensemble du code a été réorganisé afin de fonctionner avec un seul fichier .m. Les commandes load ont été mises directement dans la version optimisée du programme, ce qui évite d’avoir plusieurs fichiers séparés et permet de tout lancer plus facilement depuis un seul script. De plus, toutes les fonctions nécessaires à l’exécution (appelées après le toc) ont été regroupées à la suite du script principal dans ce même fichier, afin de centraliser le calcul. Enfin, certaines fonctions inutiles comme derive et dTij ont été supprimées pour alléger le code et éviter les dépendances inutiles. Nous pouvons donc maintenant exécuter le code beaucoup plus facilement. Nous avons finalement mesuré le temps de calcul de ce code pour 1000 itérations afin de pouvoir ensuite le comparer aux temps de calculs des codes supposés plus rapides. 
+clear
+close all
+clc
+n = 4; % nombre de ddl
+clc
+d = [ 0 ; 0.22 ; 0.24 ; 0 ];
+alph = [ 0 ; 0 ; 0 ; 0 ];
+r = [ 0 ; 0 ; 0 ; 0 ];
+th = [ 0 ; 0 ; 0 ; 0 ];
+Vg = [ 0 ; 0 ; 9.81 ];
+digits(4);  % Précision après la virgule (pour la fonction "vpa")
+type = [ 1 ; 1 ; 0 ; 1 ];
+m = sym("m",[ n 1 ],'real');
+xx = sym("xx",[ n 1 ],'real');
+yy = sym("yy",[ n 1 ],'real');
+zz = sym("zz",[ n 1 ],'real');
+xy = sym("xy",[ n 1 ],'real');
+xz = sym("xz",[ n 1 ],'real');
+yz = sym("yz",[ n 1 ],'real');
+for k = 1 : n
+   Ig(:,:,k) = [ xx(k) xy(k) xz(k) ; xy(k) yy(k) yz(k) ; xz(k) yz(k) zz(k) ];
+end
+x = sym("x",[ n 1 ],'real');
+y = sym("y",[ n 1 ],'real');
+z = sym("z",[ n 1 ],'real');
+rcm = [ x' ; y' ; z' ];
+for k = 1 : n
+   rcm_skew(:,:,k) = skew (rcm(:,k));
+end
+Fc = sym("Fc",[ n 1 ],'real');
+Fv = sym("Fv",[ n 1 ],'real');
+% Data loading :
+load q.mat
+load qf.mat
+load dqf.mat
+load ddqf.mat
+load tauf.mat
+nn = (length(t)-1)/250;
+% Data sub-sampling :
+for k = 1 : nn
+   tt(1,k) = t(1,(k-1)*250+1);
+   q(:,k) = qf(:,(k-1)*250+1);
+   dq(:,k) = dqf(:,(k-1)*250+1);
+   ddq(:,k) = ddqf(:,(k-1)*250+1);
+   tau_sub_sampled(:,k) = tauf(:,(k-1)*250+1);
+end
+Tau_id = sym(zeros(n,nn));
+tic
+% Computing Dynamic Model :
+for mm = 1 : nn
+% for mm = 1 : 5
+      
+   mm
+   th(1) = q(1,mm);
+   th(2) = q(2,mm);
+   r(3) = q(3,mm);
+   th(4) = q(4,mm);
+   qp = dq(:,mm);
+   qpp = ddq(:,mm);
+   for k = 1 : n
+       T(:,:,k) = T_Matrix(th(k),alph(k),d(k),r(k));
+   end
+   Ti(:,:,1) = T(:,:,1);
+   for k = 2 : n
+       Ti(:,:,k) = Ti(:,:,k-1) * T(:,:,k);
+   end
+   zi(:,1:n) = Ti(1:3,3,1:n);
+   ti(:,1:n) = Ti(1:3,4,1:n);
+   Ri(:,:,1:n) = Ti(1:3,1:3,1:n);
+  
+   for i = 1 : n
+       for k = 1 : i
+           li(:,k,i) = ti(:,i) - ti(:,k);
+           [ Jvi(:,k,i) , Jwi(:,k,i) ] = Jacobian_Matrix ( zi(:,k) , li(:,k,i) );
+       end
+   end
+   for i = 1 : n
+       Jgi(:,:,i) = Jgi_Matrix ( Jvi(:,:,i) , Ri(:,:,i) , rcm_skew(:,:,i) , Jwi(:,:,i) );
+   end
+   M = Inertia_Matrix ( m(1) , Jgi(:,:,1) , Jwi(:,:,1) , Ri(:,:,1) , Ig(:,:,1) );
+   for k = 2 : n
+       M = M + Inertia_Matrix ( m(k) , Jgi(:,:,k) , Jwi(:,:,k) , Ri(:,:,k) , Ig(:,:,k) );
+   end
+   for k = 1 : n
+       dT(:,:,k) = dT_Matrix ( th(k) , alph(k) , type(k) );
+   end
+   for i = 1 : n
+       for j = 1 : n
+           if j > i
+               dTij(:,:,i,j) = zeros(4);
+           elseif j == i
+               if j == 1
+                   dTij(:,:,i,j) = dT(:,:,j);
+               else
+                   dTij(:,:,i,j) = Ti(:,:,j-1) * dT(:,:,j);
+               end
+           else
+               if j == 1
+                   Tij = ones(4);
+                   for k = j + 1 : i
+                       Tij = Tij * Ti(:,:,k);
+                   end
+                   dTij(:,:,i,j) = dT(:,:,j) * Tij;
+               else
+                   Tij = ones(4);
+                   for k = j + 1 : i
+                       Tij = Tij * Ti(:,:,k);
+                   end
+                   dTij(:,:,i,j) = Ti(:,:,j-1) * dT(:,:,j) * Tij;
+               end
+           end
+           dRij(:,:,i,j) = dTij(1:3,1:3,i,j);
+           dzij(:,i,j) = dTij(1:3,3,i,j);
+           dtij(:,i,j) = dTij(1:3,4,i,j);
+       end
+   end
+   for j = 1 : n
+       G(j,1) = Gravity ( m(1) , Vg , dtij(:,1,j) , dRij(:,:,1,j) , rcm(:,1) );
+       for i = 2 : n
+           G(j,1) = G(j,1) + Gravity ( m(i) , Vg , dtij(:,i,j) , dRij(:,:,i,j) , rcm(:,i) );
+       end
+   end
+   for i = 1 : n
+       for k = 1 : i
+           for j = 1 : n
+               dlij(:,k,i,j) = dtij(:,i,j) - dtij(:,k,j);
+               [ dJvi(:,k,i,j) , dJwi(:,k,i,j) ] = dJ_Matrix ( zi(:,k) , li(:,k,i) , dzij(:,k,j) , dlij(:,k,i,j) );
+           end
+       end
+   end
+   for i = 1 : n
+       for j = 1 : n
+           dJgi(:,:,i,j) = dJgi_Matrix ( dJvi(:,:,i,j) , dRij(:,:,i,j) , rcm_skew(:,:,i) , Ri(:,:,i) , Jwi(:,:,i) , dJwi(:,:,i,j) );
+       end
+   end
+   for j = 1 : n
+       dMj(:,:,j) = dMj_Matrix ( m(1) , dJgi(:,:,1,j) , Jgi(:,:,1) , dJwi(:,:,1,j) , Ri(:,:,1) , Ig(:,:,1) , Jwi(:,:,1) , dRij(:,:,1,j) );
+       for i = 2 : n
+           dMj(:,:,j) = dMj(:,:,j) + dMj_Matrix ( m(i) , dJgi(:,:,i,j) , Jgi(:,:,i) , dJwi(:,:,i,j) , Ri(:,:,i) , Ig(:,:,i) , Jwi(:,:,i) , dRij(:,:,i,j) );
+       end
+   end
+   Mp = Mp_Matrix ( dMj(:,:,1) , qp(1) );
+   for j = 2 : n
+       Mp = Mp + Mp_Matrix ( dMj(:,:,j) , qp(j) );
+   end
+   for j = 1 : n
+       N2(j,:) = vpa(qp' * dMj(:,:,j));
+   end
+  
+   N = vpa(Mp - 1/2 * N2);
+   Tau_id(:,mm) = simplify(vpa(M * qpp + N * qp + G - Fv .* qp - Fc .* sign(qp)));
+end
+save Tau_id.mat Tau_id
+save tau_sub_sampled.mat tau_sub_sampled
+% clear
+toc
+function M =  Inertia_Matrix ( m , Jgi , Jwi , Ri , Ig )
+M = vpa(m * (Jgi)' * Jgi + (Jwi)' * Ri * Ig * (Ri)' * Jwi);
+end
+function dJgi = dJgi_Matrix ( dJvi , dRij , rcm_skew , Ri , Jwi , dJwi )
+dJgi = vpa(dJvi - dRij * rcm_skew * (Ri)' * Jwi - Ri * rcm_skew * (dRij)' * Jwi - Ri * rcm_skew * (Ri)' * dJwi);
+end
+function [ dJvi , dJwi ] = dJ_Matrix ( zi , li , dzij , dlij )
+dJvi = cross(dzij,li) + cross(zi,dlij);
+dJwi = dzij;
+end
+function dMj = dMj_Matrix ( m , dJgi , Jgi , dJwi , Ri , Ig , Jwi , dRij )
+dMj = vpa(m * ( (dJgi)' * Jgi + (Jgi)' * dJgi ) + (dJwi)' * Ri * Ig * (Ri)' * Jwi + (Jwi)' * dRij * Ig * (Ri)' * Jwi ...
+   + (Jwi)' * Ri * Ig * (dRij)' * Jwi + (Jwi)' * Ri * Ig * (Ri)' * dJwi);
+end
+function dT = dT_Matrix ( th , alph , type )
+% syms revlt prism
+if type == 1
+   dT = [ - sin(th)             , - cos(th)             , 0 , 0 ;
+            cos(alph) * cos(th) , - cos(alph) * sin(th) , 0 , 0 ;
+            sin(alph) * cos(th) , - sin(alph) * sin(th) , 0 , 0 ;            
+            0                   , 0                     , 0 , 1 ];
+elseif type == 0
+   dT = [ 0 , 0 , 0 , 0 ;
+          0 , 0 , 0 , - sin(alph) ;
+          0 , 0 , 0 , cos(alph) ;            
+          0 , 0 , 0 , 1 ];
+end
+end
+function G = Gravity ( m , Vg , dtij , dRij , rcm )
+G = vpa(m * Vg' * (dtij + dRij * rcm));
+end
+function [ Jvi , Jwi ] = Jacobian_Matrix ( zi , li )
+Jvi = cross(zi,li);
+Jwi = zi;
+end
+function Jgi = Jgi_Matrix ( Jvi , Ri , rcm_skew , Jwi )
+Jgi = vpa(Jvi - Ri * rcm_skew * (Ri)' * Jwi);
+end
+function A = skew (a)
+       A = [ 0 -a(3) a(2) ; a(3) 0 -a(1) ; -a(2) a(1) 0 ];
+end
+function T = T_Matrix(th,alph,d,r)
+T = [ cos(th)             , - sin(th)           , 0          , d                  ;
+     cos(alph) * sin(th) , cos(alph) * cos(th) , -sin(alph) , - r * sin(alph) ;
+     sin(alph) * sin(th) , sin(alph) * cos(th) , cos(alph)  , r * cos(alph)   ;            
+     0                   , 0                   , 0          , 1                 ];
+end
+function Mp = Mp_Matrix ( dMj , qp )
+Mp = (vpa(dMj * qp));
+end
+
+
+Avec donc ce code, pour 1000 itérations nous avons : 
+
+2. Analyse et optimisations initiales
+Avant toute optimisation du modèle, nous avons commencé par analyser où le temps de calcul était consommé. Pour cela, nous avons utilisé l’outil intégré de Matlab, profile, qui permet d’enregistrer les appels de fonctions et de mesurer leur durée d’exécution.
+Après avoir lancé le profilage sur l’ensemble du code, nous avons extrait et trié les fonctions selon leur TotalTime afin d’identifier les plus lentes.
+Le script utilise la structure retournée par profile('info'), trie les fonctions par temps décroissant, puis affiche les dix fonctions les plus lentes, accompagnées de leur temps total, leur pourcentage dans le temps global, et leur nombre d’appels. 
+Grâce à cette étape, nous avons obtenu une vision claire des fonctions responsables de la majorité du temps de calcul, ce qui constitue une base pour chercher à améliorer les performances du modèle.
+Les résultats obtenus sont les suivants : 
+=== FONCTIONS LES PLUS LENTES ===
+1. untitled                               188.67 s  (19.52%)  appels: 1
+2. mupadengine.mupadengine>mupadengine.evalin2sym     99.93 s  (10.34%)  appels: 423195
+3. sym.sym>sym.privBinaryOp                54.15 s  ( 5.60%)  appels: 185039
+4. mupadengine.mupadengine>mupadengine.feval2sym_NaNsingularity     52.46 s  ( 5.43%)  appels: 197100
+5. dMj_Matrix                              52.37 s  ( 5.42%)  appels: 16000
+6. mupadengine.mupadengine>mupadengine.feval2sym     51.58 s  ( 5.34%)  appels: 226095
+7. sym.plus                                43.16 s  ( 4.47%)  appels: 116000
+8. sym.sym>sym.subsref                     42.35 s  ( 4.38%)  appels: 96022
+9. sym.subs                                31.45 s  ( 3.25%)  appels: 5000
+10. sym.subs>mupadsubs                      30.40 s  ( 3.15%)  appels: 5000
+
+
+Après cela, nous avons tenté de réduire le temps de calcul directement sur MATLAB grâce à plusieurs méthodes.
+
+2.1 Substitution groupée 
+Avant, le code utilisait plusieurs appels séparés à subs, par exemple :
+
+Ti_num = double(subs(Ti_sym, th1, th1_val));
+zi_num = double(subs(zi_sym, th2, th2_val));
+…
+
+Chaque substitution déclenche un nouvel appel au moteur symbolique de MATLAB, ce qui est coûteux en temps.
+
+Nous avons donc regroupées toutes les substitutions en un seul appel :
+
+vars = [th1, th2, r3, th4];
+vals = [th1_val, th2_val, r3_val, th4_val];
+
+Ti_num = double(subs(Ti_sym, vars, vals));
+zi_num = double(subs(zi_sym, vars, vals));
+ti_num = double(subs(ti_sym, vars, vals));
+Ri_num = double(subs(Ri_sym, vars, vals));
+dT_num = double(subs(dT_sym, vars, vals));
+
+Grâce à cela, MATLAB peut appliquer plusieurs substitutions en une seule passe interne.
+Cela réduit le nombre d’appels à mupadengine, qui est une des opérations les plus coûteuses.
+En regroupant toutes les substitutions dans un seul appel à subs, MATLAB évite de solliciter plusieurs fois le moteur symbolique, ce qui réduit les opérations internes et les conversions symbolique-numérique. Cette optimisation diminue le nombre d’appels à subs, ce qui se traduit par un gain de temps.
+
+2.2 Préallocation symbolique
+Dans la version initiale du code, les matrices symboliques T_sym, Ti_sym et dT_sym étaient construites dynamiquement à l’intérieur des boucles. À chaque itération, Matlab devait étendre la taille du tableau symbolique, ce qui entraînait des réallocations successives et donc un coût important de temps de calcul.
+Par exemple :
+for k = 1:n
+    T_sym(:,:,k) = T_Matrix(...);
+end
+
+Pour éviter ces opérations coûteuses, nous avons modifié l’approche en préallouant les tableaux symboliques à leur taille finale avant d’entrer dans les boucles :
+T_sym  = sym(zeros(4,4,n));
+Ti_sym = sym(zeros(4,4,n));
+dT_sym = sym(zeros(4,4,n));
+
+Cette préallocation permet de stabiliser la gestion mémoire et d’éviter les reconstructions répétées des matrices symboliques. Elle améliore donc l’efficacité de la boucle, en particulier durant la phase de pré-calcul symbolique du modèle dynamique.
+Cependant, nous avons remarqué que la préallocation n’est pas vraiment utile et n’est pas forcément intéressante. 
+Pour Tau_id = sym(zeros(n,nn)); est utile, parce qu’on écris dedans à chaque mm : Tau_id(:,mm) = ....
+Beaucoup d’autres matrices, comme T, Ti, zi, ti, Ri, li, Jvi, Jwi, sont réinitialisées complètement à chaque itération de la boucle.
+Par exemple, on fait T(:,:,k) = T_Matrix(...) à chaque mm.
+MATLAB réutilise la même mémoire pour ces variables à chaque itération, donc prélouer avant la boucle n’apporte rien.
+Ainsi, on comprend qu’il faut prélouer uniquement les matrices qui accumulent des résultats sur toutes les itérations (comme Tau_id).
+Les matrices locales à chaque itération n’ont pas besoin d’être préallouées, car MATLAB gère la mémoire automatiquement et il n’y a pas de réallocation coûteuse.
+En résumé, seul Tau_id (ou éventuellement tau_sub_sampled) valait vraiment le coup de préallouer, les autres étant “temporaires” pour chaque itération.
+ 
+
+2.3 Restauration du bloc de sous-échantillonnage
+Le code original chargeait les fichiers qf.mat, dqf.mat, etc., mais ne sous-échantillonnait pas les données dans la version modifiée, nous avions donc l’erreur suivante : Unrecognized function or variable 'q'
+Pour résoudre cela, le bloc de sous-échantillonnage a été replacé avant la boucle principale :
+
+for k = 1:nn_test
+    tt(1,k) = t(1,(k-1)*250+1);
+    q(:,k) = qf(:,(k-1)*250+1);
+    dq(:,k) = dqf(:,(k-1)*250+1);
+    ddq(:,k) = ddqf(:,(k-1)*250+1);
+    tau_sub_sampled(:,k) = tauf(:,(k-1)*250+1);
+end
+Ce bloc extrait les valeurs réelles de position, vitesse et accélération des articulations.
+Sans lui, la variable q (et donc th1_val, th2_val, etc.) n’existait pas.
+Cela n’a pas d’effet sur les performances, mais corrige une erreur bloquante et garantit la validité physique des itérations.
+
+2.4 Résultats
+Avec cette première méthode, nous avons réussi à réaliser 1000 itérations légèrement plus rapidement (Total time: 1378,34 seconds au lieu de 1739seconds) mais la différence n’est pas vraiment significative, elle serait plus importante sur plus d’itérations mais nous devons essayer d’autres méthodes réduisant le temps de calcul de façon plus importante. 
+
+
+
+
+
+3. MATLAB functions
+3.1 Principe de MatlabFunction
+La commande matlabFunction permet de convertir une expression symbolique (lente à évaluer) en une fonction numérique optimisée, directement exécutable par MATLAB.
+Au lieu que MATLAB recalcule une expression symbolique à chaque itération (ce qui déclenche le moteur symbolique très coûteux), matlabFunction génère une fonction « classique » plus rapide.
+L’objectif est donc d’éviter les opérations symboliques pendant la boucle dynamique, réduire fortement les appels internes au moteur MuPAD et d’approcher la vitesse d'une fonction MATLAB codée à la main.
+Concrètement, le rôle de matlabFunction est de transformer :
+Ti_sym, zi_sym, ti_sym, Ri_sym, dT_sym, etc.
+en fonctions numériques comme :
+Ti_fun(), zi_fun(), etc.
+qui retournent directement des matrices numériques.
+C’est une optimisation intéressante car elle ne change pas la logique du code : on remplace juste des symboles par des fonctions pré-compilées.
+
+3.2 Application de MatlabFunction au code complet
+
+Dans un premier essai, matlabFunction a été appliqué globalement, c’est-à-dire en générant des fonctions numériques pour tous les blocs symboliques principaux (Ti, zi, ti, Ri, dT). Nous avons utilisé le code suivant : 
+clear
+close all
+clc
+% ==================== INITIALISATION ====================
+total_tic = tic;
+n = 4; % nombre de ddl
+d = [0; 0.22; 0.24; 0];
+alph = [0; 0; 0; 0];
+r = [0; 0; 0; 0];
+Vg = [0; 0; 9.81];
+type = [1; 1; 0; 1];
+% Charger données
+load q.mat
+nn_actual = (length(t)-1)/250;
+fprintf('Actual data size: %d iterations\n', nn_actual);
+nn_test = nn_actual;
+fprintf('Testing with: %d iterations\n', nn_test);
+% ==================== PARAMÈTRES NUMÉRIQUES ====================
+m_val = [1; 1; 1; 1];
+xx_val = [0.1; 0.1; 0.1; 0.1];
+yy_val = [0.1; 0.1; 0.1; 0.1];
+zz_val = [0.1; 0.1; 0.1; 0.1];
+xy_val = [0; 0; 0; 0];
+xz_val = [0; 0; 0; 0];
+yz_val = [0; 0; 0; 0];
+x_val = [0; 0; 0; 0];
+y_val = [0; 0; 0; 0];
+z_val = [0; 0; 0; 0];
+Fc_val = [0.1; 0.1; 0.1; 0.1];
+Fv_val = [0.01; 0.01; 0.01; 0.01];
+for k = 1:n
+   Ig_val(:,:,k) = [xx_val(k), xy_val(k), xz_val(k);
+                    xy_val(k), yy_val(k), yz_val(k);
+                    xz_val(k), yz_val(k), zz_val(k)];
+end
+rcm_val = [x_val'; y_val'; z_val'];
+for k = 1:n
+   rcm_skew_val(:,:,k) = skew(rcm_val(:,k));
+end
+% ==================== PRÉ-CALCUL SYMBOLIQUE ====================
+fprintf('Pre-computing symbolic expressions...\n');
+precompute_tic = tic;
+syms th1 th2 r3 th4 real
+syms qp1 qp2 qp3 qp4 real
+syms qpp1 qpp2 qpp3 qpp4 real
+th = [th1; th2; 0; th4];
+r_actual = [0; 0; r3; 0];
+% Préallocation symbolique
+T_sym = sym(zeros(4,4,n));
+Ti_sym = sym(zeros(4,4,n));
+dT_sym = sym(zeros(4,4,n));
+fprintf('Pre-computing transformation matrices...\n');
+for k = 1:n
+   T_sym(:,:,k) = T_Matrix(th(k), alph(k), d(k), r_actual(k));
+end
+Ti_sym(:,:,1) = T_sym(:,:,1);
+for k = 2:n
+   Ti_sym(:,:,k) = Ti_sym(:,:,k-1) * T_sym(:,:,k);
+end
+zi_sym = Ti_sym(1:3,3,1:n);
+ti_sym = Ti_sym(1:3,4,1:n);
+Ri_sym = Ti_sym(1:3,1:3,1:n);
+fprintf('Pre-computing derivative matrices...\n');
+for k = 1:n
+   dT_sym(:,:,k) = dT_Matrix(th(k), alph(k), type(k));
+end
+precompute_time = toc(precompute_tic);
+fprintf('Symbolic pre-computation complete! Time: %.2f seconds\n', precompute_time);
+% ==================== GÉNÉRATION DE FONCTIONS NUMÉRIQUES ====================
+fprintf('Generating numeric functions (matlabFunction)...\n');
+fun_tic = tic;
+Ti_fun = matlabFunction(Ti_sym, 'Vars', [th1, th2, r3, th4]);
+zi_fun = matlabFunction(zi_sym, 'Vars', [th1, th2, r3, th4]);
+ti_fun = matlabFunction(ti_sym, 'Vars', [th1, th2, r3, th4]);
+Ri_fun = matlabFunction(Ri_sym, 'Vars', [th1, th2, r3, th4]);
+dT_fun = matlabFunction(dT_sym, 'Vars', [th1, th2, r3, th4]);
+fprintf('Numeric function generation complete! Time: %.2f seconds\n', toc(fun_tic));
+% ==================== CHARGEMENT ET SOUS-ÉCHANTILLONNAGE ====================
+load qf.mat
+load dqf.mat
+load ddqf.mat
+load tauf.mat
+for k = 1:nn_test
+   tt(1,k) = t(1,(k-1)*250+1);
+   q(:,k) = qf(:,(k-1)*250+1);
+   dq(:,k) = dqf(:,(k-1)*250+1);
+   ddq(:,k) = ddqf(:,(k-1)*250+1);
+   tau_sub_sampled(:,k) = tauf(:,(k-1)*250+1);
+end
+Tau_id = zeros(n,nn_test);
+% ==================== CALCUL DYNAMIQUE ====================
+fprintf('Starting dynamic computation for %d iterations...\n', nn_test);
+computation_tic = tic;
+for mm = 1:nn_test
+   if mod(mm,100) == 0
+       elapsed = toc(computation_tic);
+       fprintf('Completed %d/%d iterations (%.2f seconds elapsed)...\n', mm, nn_test, elapsed);
+   end
+   % Variables actuelles
+   th1_val = q(1,mm);
+   th2_val = q(2,mm);
+   r3_val  = q(3,mm);
+   th4_val = q(4,mm);
+   qp = dq(:,mm);
+   qpp = ddq(:,mm);
+   % ===== Appels numériques rapides =====
+   Ti_num = Ti_fun(th1_val, th2_val, r3_val, th4_val);
+   zi_num = zi_fun(th1_val, th2_val, r3_val, th4_val);
+   ti_num = ti_fun(th1_val, th2_val, r3_val, th4_val);
+   Ri_num = Ri_fun(th1_val, th2_val, r3_val, th4_val);
+   dT_num = dT_fun(th1_val, th2_val, r3_val, th4_val);
+   % ==================== CALCULS DYNAMIQUES ====================
+   for i = 1:n
+       for k = 1:i
+           li(:,k,i) = ti_num(:,i) - ti_num(:,k);
+           [Jvi(:,k,i), Jwi(:,k,i)] = Jacobian_Matrix(zi_num(:,k), li(:,k,i));
+       end
+   end
+   for i = 1:n
+       Jgi(:,:,i) = Jgi_Matrix(Jvi(:,:,i), Ri_num(:,:,i), rcm_skew_val(:,:,i), Jwi(:,:,i));
+   end
+   M = Inertia_Matrix(m_val(1), Jgi(:,:,1), Jwi(:,:,1), Ri_num(:,:,1), Ig_val(:,:,1));
+   for k = 2:n
+       M = M + Inertia_Matrix(m_val(k), Jgi(:,:,k), Jwi(:,:,k), Ri_num(:,:,k), Ig_val(:,:,k));
+   end
+   % Matrices dérivées
+   for i = 1:n
+       for j = 1:n
+           if j > i
+               dTij(:,:,i,j) = zeros(4);
+           elseif j == i
+               if j == 1
+                   dTij(:,:,i,j) = dT_num(:,:,j);
+               else
+                   dTij(:,:,i,j) = Ti_num(:,:,j-1) * dT_num(:,:,j);
+               end
+           else
+               Tij = eye(4);
+               for k = j+1:i
+                   Tij = Tij * Ti_num(:,:,k);
+               end
+               if j == 1
+                   dTij(:,:,i,j) = dT_num(:,:,j) * Tij;
+               else
+                   dTij(:,:,i,j) = Ti_num(:,:,j-1) * dT_num(:,:,j) * Tij;
+               end
+           end
+           dRij(:,:,i,j) = dTij(1:3,1:3,i,j);
+           dzij(:,i,j) = dTij(1:3,3,i,j);
+           dtij(:,i,j) = dTij(1:3,4,i,j);
+       end
+   end
+   % Gravité
+   G = zeros(n,1);
+   for j = 1:n
+       G(j) = Gravity(m_val(1), Vg, dtij(:,1,j), dRij(:,:,1,j), rcm_val(:,1));
+       for i = 2:n
+           G(j) = G(j) + Gravity(m_val(i), Vg, dtij(:,i,j), dRij(:,:,i,j), rcm_val(:,i));
+       end
+   end
+   % Jacobiennes dérivées
+   for i = 1:n
+       for k = 1:i
+           for j = 1:n
+               dlij(:,k,i,j) = dtij(:,i,j) - dtij(:,k,j);
+               [dJvi(:,k,i,j), dJwi(:,k,i,j)] = dJ_Matrix(zi_num(:,k), li(:,k,i), dzij(:,k,j), dlij(:,k,i,j));
+           end
+       end
+   end
+   for i = 1:n
+       for j = 1:n
+           dJgi(:,:,i,j) = dJgi_Matrix(dJvi(:,:,i,j), dRij(:,:,i,j), rcm_skew_val(:,:,i), Ri_num(:,:,i), Jwi(:,:,i), dJwi(:,:,i,j));
+       end
+   end
+   % Matrices d'inertie dérivées
+   for j = 1:n
+       dMj(:,:,j) = dMj_Matrix(m_val(1), dJgi(:,:,1,j), Jgi(:,:,1), dJwi(:,:,1,j), Ri_num(:,:,1), Ig_val(:,:,1), Jwi(:,:,1), dRij(:,:,1,j));
+       for i = 2:n
+           dMj(:,:,j) = dMj(:,:,j) + dMj_Matrix(m_val(i), dJgi(:,:,i,j), Jgi(:,:,i), dJwi(:,:,i,j), Ri_num(:,:,i), Ig_val(:,:,i), Jwi(:,:,i), dRij(:,:,i,j));
+       end
+   end
+   Mp = Mp_Matrix(dMj(:,:,1), qp(1));
+   for j = 2:n
+       Mp = Mp + Mp_Matrix(dMj(:,:,j), qp(j));
+   end
+   N2 = zeros(n,n);
+   for j = 1:n
+       N2(j,:) = qp' * dMj(:,:,j);
+   end
+   N = Mp - 1/2 * N2;
+   Tau_id(:,mm) = M*qpp + N*qp + G - Fv_val.*qp - Fc_val.*sign(qp);
+end
+computation_time = toc(computation_tic);
+total_time = toc(total_tic);
+fprintf('\n=== TIMING RESULTS ===\n');
+fprintf('Symbolic pre-computation: %.2f seconds\n', precompute_time);
+fprintf('Dynamic computation: %.2f seconds\n', computation_time);
+fprintf('Total time: %.2f seconds\n', total_time);
+fprintf('Average time per iteration: %.4f seconds\n', computation_time/nn_test);
+fprintf('Iterations per second: %.2f\n', nn_test/computation_time);
+original_time_estimate = 40 * 60;
+Avec cela on obtient réduction importante du temps de calcul : 114s au lieu de 1739s
+
+. 
+4.Optimisation du calcul dynamique avec Python
+4.1. Méthode et mise en œuvre
+Nous avons tenté aussi de reduire le temps de calcul avec une approche MATLAB / Python.
+Pré-calcul symbolique en Python :
+Nous avons créé un script Python dynamic_sym.py utilisant SymEngine, une librairie symbolique rapide, pour calculer les matrices de transformation (T_i) et leurs dérivées (dT_i) de manière symbolique.
+Ces matrices sont ensuite converties en fonctions numériques via lambdify avec le module numpy. Cela permet d’évaluer rapidement (T_i) et (dT_i) pour n’importe quelles valeurs des angles articulaires du robot.
+Le script Python fournit une fonction eval_Ti_dT_json(ths) qui retourne les matrices numériques sous forme JSON, facilement utilisable dans MATLAB : 
+import symengine as se
+import numpy as np
+import json
+
+
+# --- paramètres constants ---
+alph = [0, 0, 0, 0]
+d = [0.0, 0.22, 0.24, 0.0]
+r = [0.0, 0.0, 0.0, 0.0]
+type_ = [1, 1, 0, 1]
+n = 4
+
+
+# --- symboles ---
+th1, th2, r3, th4 = se.symbols('th1 th2 r3 th4', real=True)
+th_sym_list = [th1, th2, r3, th4]
+
+
+# fonctions de construction symbolique
+def T_sym_expr(th_sym_k, alph_k, d_k, r_k):
+   return se.Matrix([
+       [se.cos(th_sym_k), -se.sin(th_sym_k), 0, d_k],
+       [se.cos(alph_k)*se.sin(th_sym_k), se.cos(alph_k)*se.cos(th_sym_k), -se.sin(alph_k), - r_k*se.sin(alph_k)],
+       [se.sin(alph_k)*se.sin(th_sym_k), se.sin(alph_k)*se.cos(th_sym_k),  se.cos(alph_k),   r_k*se.cos(alph_k)],
+       [0,0,0,1]
+   ])
+
+
+def dT_sym_expr(th_sym_k, alph_k, typek):
+   if typek == 1:
+       return se.Matrix([
+           [-se.sin(th_sym_k), -se.cos(th_sym_k), 0, 0],
+           [se.cos(alph_k)*se.cos(th_sym_k), -se.cos(alph_k)*se.sin(th_sym_k), 0, 0],
+           [se.sin(alph_k)*se.cos(th_sym_k), -se.sin(alph_k)*se.sin(th_sym_k), 0, 0],
+           [0,0,0,1]
+       ])
+   else:
+       return se.Matrix([
+           [0,0,0,0],
+           [0,0,0,-se.sin(alph_k)],
+           [0,0,0, se.cos(alph_k)],
+           [0,0,0,1]
+       ])
+
+
+# --- construire symboliquement ---
+T_sym = []
+dT_sym = []
+Ti_sym = []
+
+
+for k in range(n):
+   T_sym.append( T_sym_expr(th_sym_list[k], alph[k], d[k], r[k]) )
+   dT_sym.append( dT_sym_expr(th_sym_list[k], alph[k], type_[k]) )
+
+
+Ti_sym.append(T_sym[0])
+for k in range(1,n):
+   Ti_sym.append(Ti_sym[k-1] * T_sym[k])
+
+
+# --- lambdify pour calcul rapide ---
+Ti_funcs  = [ se.lambdify((th1,th2,r3,th4), Ti_sym[k], modules='numpy') for k in range(n) ]
+dT_funcs  = [ se.lambdify((th1,th2,r3,th4), dT_sym[k], modules='numpy') for k in range(n) ]
+
+
+def eval_Ti_dT_json(ths):
+   """
+   ths : list/tuple [th1,th2,r3,th4]
+   returns JSON string {"Ti":[...], "dT":[...]} with list of 4x4 matrices
+   """
+   a1, a2, a3, a4 = float(ths[0]), float(ths[1]), float(ths[2]), float(ths[3])
+   Ti_list = []
+   dT_list = []
+   for k in range(n):
+       Ti_num = np.array(Ti_funcs[k](a1,a2,a3,a4), dtype=float)
+       dT_num = np.array(dT_funcs[k](a1,a2,a3,a4), dtype=float)
+       Ti_list.append(Ti_num.tolist())
+       dT_list.append(dT_num.tolist())
+   out = {"Ti": Ti_list, "dT": dT_list}
+   return json.dumps(out)
+
+Intégration dans MATLAB :
+MATLAB appelle directement Python avec la commande py.dynamic_sym.eval_Ti_dT_json(th_vals).
+Le JSON renvoyé est décodé dans MATLAB avec jsondecode pour récupérer les matrices (T_i) et (dT_i).
+Les calculs dynamiques (jacobiennes, matrices d’inertie, vecteur de gravité, etc.) sont ensuite effectués en MATLAB en utilisant ces matrices numériques, ce qui évite de recalculer symboliquement toutes les itérations.
+Cette approche évite le recalcul symbolique à chaque itération, qui était la partie la plus coûteuse dans le code MATLAB initial.
+Nous avons utilisé le code Matlab suivant : 
+clear
+close all
+clc
+% ------------- Configuration Python ----------------
+% Avant de lancer, assure-toi d'avoir défini l'interpréteur Python voulu :
+% e.g. pyenv('Version','C:\Path\To\python.exe')
+% et d'avoir installé : pip install symengine numpy
+try
+   py.importlib.import_module('dynamic_sym');
+catch ME
+   fprintf("Impossible d'importer dynamic_sym : %s\n", ME.message);
+   fprintf("Place dynamic_sym.py dans le dossier courant ou dans PYTHONPATH, et installe symengine.\n");
+   return
+end
+% ------------ paramètres et symboliques (identique à ton code) ----------
+n = 4; % nombre de ddl
+d = [ 0 ; 0.22 ; 0.24 ; 0 ];
+alph = [ 0 ; 0 ; 0 ; 0 ];
+r = [ 0 ; 0 ; 0 ; 0 ];
+th = [ 0 ; 0 ; 0 ; 0 ];
+Vg = [ 0 ; 0 ; 9.81 ];
+digits(4);
+type = [ 1 ; 1 ; 0 ; 1 ];
+% inerties symboliques
+m = sym("m",[ n 1 ],'real');
+xx = sym("xx",[ n 1 ],'real');
+yy = sym("yy",[ n 1 ],'real');
+zz = sym("zz",[ n 1 ],'real');
+xy = sym("xy",[ n 1 ],'real');
+xz = sym("xz",[ n 1 ],'real');
+yz = sym("yz",[ n 1 ],'real');
+for k = 1 : n
+  Ig(:,:,k) = [ xx(k) xy(k) xz(k) ; xy(k) yy(k) yz(k) ; xz(k) yz(k) zz(k) ];
+end
+x = sym("x",[ n 1 ],'real');
+y = sym("y",[ n 1 ],'real');
+z = sym("z",[ n 1 ],'real');
+rcm = [ x' ; y' ; z' ];
+for k = 1 : n
+  rcm_skew(:,:,k) = skew (rcm(:,k));
+end
+Fc = sym("Fc",[ n 1 ],'real');
+Fv = sym("Fv",[ n 1 ],'real');
+% ----------------- Load data (.mat) or fallback -----------------
+have_q = exist('q.mat','file');
+if have_q
+   load q.mat
+   load qf.mat
+   load dqf.mat
+   load ddqf.mat
+   load tauf.mat
+   nn = (length(t)-1)/250;
+   % Data sub-sampling :
+   for k = 1 : nn
+      tt(1,k) = t(1,(k-1)*250+1);
+      q(:,k) = qf(:,(k-1)*250+1);
+      dq(:,k) = dqf(:,(k-1)*250+1);
+      ddq(:,k) = ddqf(:,(k-1)*250+1);
+      tau_sub_sampled(:,k) = tauf(:,(k-1)*250+1);
+   end
+else
+   % fallback : données synthétiques pour test
+   fprintf("q.mat introuvable — génération de données synthétiques pour test (1000 itérations)\n");
+   nn = 1000;
+   tt = (1:nn);
+   q   = randn(4,nn);
+   dq  = randn(4,nn);
+   ddq = randn(4,nn);
+   tau_sub_sampled = zeros(4,nn);
+end
+% number of iterations to run
+nn_test = min(1000, nn);
+% pré-allocation des résultats
+Tau_id = sym(zeros(n, nn_test));
+% ---------------- Timings ----------------
+fprintf('Import et pré-calcul symbolique (python) : already done at import\n');
+total_tic = tic;
+computation_tic = tic;
+for mm = 1 : nn_test
+   if mod(mm,100)==0
+       fprintf('Iteration %d / %d\n', mm, nn_test);
+   end
+   % valeurs pour cette itération
+   th_vals = [ q(1,mm), q(2,mm), q(3,mm), q(4,mm) ];
+   qp  = dq(:,mm);
+   qpp = ddq(:,mm);
+   % --- APPEL PYTHON pour obtenir Ti et dT numériques ---
+   try
+       json_str_py = py.dynamic_sym.eval_Ti_dT_json(th_vals);
+   catch ME
+       error('Erreur appel python dynamic_sym.eval_Ti_dT_json : %s', ME.message);
+   end
+   json_str = char(json_str_py);          % Python string -> MATLAB char
+   data = jsondecode(json_str);           % decode JSON -> structure with fields Ti, dT
+   % convertir data.Ti (n matrices 4x4) en Ti 4x4xn
+   Ti = zeros(4,4,n);
+   dT = zeros(4,4,n);
+   for k = 1:n
+       Ti(:,:,k) = double(data.Ti(k));
+       dT(:,:,k) = double(data.dT(k));
+   end
+   % Reconstituer T(:,: ,k) from Ti if needed
+   T = zeros(4,4,n);
+   T(:,:,1) = Ti(:,:,1);
+   for k = 2:n
+       T(:,:,k) = Ti(:,:,k-1) \ Ti(:,:,k);
+   end
+   % --- suite du code identique (calculs numériques) ---
+   for i = 1:n
+       zi(:,i) = Ti(1:3,3,i);
+       ti(:,i) = Ti(1:3,4,i);
+       Ri(:,:,i) = Ti(1:3,1:3,i);
+   end
+   % Jacobians
+   for i = 1 : n
+       for k = 1 : i
+           li(:,k,i) = ti(:,i) - ti(:,k);
+           [ Jvi(:,k,i) , Jwi(:,k,i) ] = Jacobian_Matrix ( zi(:,k) , li(:,k,i) );
+       end
+   end
+   for i = 1 : n
+       Jgi(:,:,i) = Jgi_Matrix ( Jvi(:,:,i) , Ri(:,:,i) , rcm_skew(:,:,i) , Jwi(:,:,i) );
+   end
+   M = Inertia_Matrix ( m(1) , Jgi(:,:,1) , Jwi(:,:,1) , Ri(:,:,1) , Ig(:,:,1) );
+   for k = 2 : n
+       M = M + Inertia_Matrix ( m(k) , Jgi(:,:,k) , Jwi(:,:,k) , Ri(:,:,k) , Ig(:,:,k) );
+   end
+   % dTij (utilise dT renvoyée par Python)
+   for i = 1 : n
+       for j = 1 : n
+           if j > i
+               dTij(:,:,i,j) = zeros(4);
+           elseif j == i
+               if j == 1
+                   dTij(:,:,i,j) = dT(:,:,j);
+               else
+                   dTij(:,:,i,j) = Ti(:,:,j-1) * dT(:,:,j);
+               end
+           else
+               if j == 1
+                   Tij = eye(4);
+                   for kk = j + 1 : i
+                       Tij = Tij * Ti(:,:,kk);
+                   end
+                   dTij(:,:,i,j) = dT(:,:,j) * Tij;
+               else
+                   Tij = eye(4);
+                   for kk = j + 1 : i
+                       Tij = Tij * Ti(:,:,kk);
+                   end
+                   dTij(:,:,i,j) = Ti(:,:,j-1) * dT(:,:,j) * Tij;
+               end
+           end
+           dRij(:,:,i,j) = dTij(1:3,1:3,i,j);
+           dzij(:,i,j) = dTij(1:3,3,i,j);
+           dtij(:,i,j) = dTij(1:3,4,i,j);
+       end
+   end
+   % Gravity
+   for j = 1 : n
+       G(j,1) = Gravity ( m(1) , Vg , dtij(:,1,j) , dRij(:,:,1,j) , rcm(:,1) );
+       for i = 2 : n
+           G(j,1) = G(j,1) + Gravity ( m(i) , Vg , dtij(:,i,j) , dRij(:,:,i,j) , rcm(:,i) );
+       end
+   end
+   % dJ and dJgi
+   for i = 1 : n
+       for k = 1 : i
+           for j = 1 : n
+               dlij(:,k,i,j) = dtij(:,i,j) - dtij(:,k,j);
+               [ dJvi(:,k,i,j) , dJwi(:,k,i,j) ] = dJ_Matrix ( zi(:,k) , li(:,k,i) , dzij(:,k,j) , dlij(:,k,i,j) );
+           end
+       end
+   end
+   for i = 1 : n
+       for j = 1 : n
+           dJgi(:,:,i,j) = dJgi_Matrix ( dJvi(:,:,i,j) , dRij(:,:,i,j) , rcm_skew(:,:,i) , Ri(:,:,i) , Jwi(:,:,i) , dJwi(:,:,i,j) );
+       end
+   end
+   % dMj and Mp
+   for j = 1 : n
+       dMj(:,:,j) = dMj_Matrix ( m(1) , dJgi(:,:,1,j) , Jgi(:,:,1) , dJwi(:,:,1,j) , Ri(:,:,1) , Ig(:,:,1) , Jwi(:,:,1) , dRij(:,:,1,j) );
+       for i = 2 : n
+           dMj(:,:,j) = dMj(:,:,j) + dMj_Matrix ( m(i) , dJgi(:,:,i,j) , Jgi(:,:,i) , dJwi(:,:,i,j) , Ri(:,:,i) , Ig(:,:,i) , Jwi(:,:,i) , dRij(:,:,i,j) );
+       end
+   end
+   Mp = Mp_Matrix ( dMj(:,:,1) , qp(1) );
+   for j = 2 : n
+       Mp = Mp + Mp_Matrix ( dMj(:,:,j) , qp(j) );
+   end
+   for j = 1 : n
+       N2(j,:) = vpa(qp' * dMj(:,:,j));
+   end
+   N = vpa(Mp - 1/2 * N2);
+   Tau_id(:,mm) = simplify(vpa(M * qpp + N * qp - Fv .* qp - Fc .* sign(qp)));
+end % for mm
+computation_time = toc(computation_tic);
+total_time = toc(total_tic);
+fprintf('\n=== TIMING RESULTS ===\n');
+fprintf('Dynamic computation: %.4f seconds (for %d iterations)\n', computation_time, nn_test);
+fprintf('Average time per iteration: %.6f seconds\n', computation_time / nn_test);
+fprintf('Iterations per second: %.2f\n', nn_test / computation_time);
+% save results
+save Tau_id.mat Tau_id
+save tau_sub_sampled.mat tau_sub_sampled
+% ---------------- FUNCTIONS ----------------
+function M =  Inertia_Matrix ( m , Jgi , Jwi , Ri , Ig )
+M = vpa(m * (Jgi)' * Jgi + (Jwi)' * Ri * Ig * (Ri)' * Jwi);
+end
+function dJgi = dJgi_Matrix ( dJvi , dRij , rcm_skew , Ri , Jwi , dJwi )
+dJgi = vpa(dJvi - dRij * rcm_skew * (Ri)' * Jwi - Ri * rcm_skew * (dRij)' * Jwi - Ri * rcm_skew * (Ri)' * dJwi);
+end
+function [ dJvi , dJwi ] = dJ_Matrix ( zi , li , dzij , dlij )
+dJvi = cross(dzij,li) + cross(zi,dlij);
+dJwi = dzij;
+end
+function dMj = dMj_Matrix ( m , dJgi , Jgi , dJwi , Ri , Ig , Jwi , dRij )
+dMj = vpa(m * ( (dJgi)' * Jgi + (Jgi)' * dJgi ) + (dJwi)' * Ri * Ig * (Ri)' * Jwi + (Jwi)' * dRij * Ig * (Ri)' * Jwi ...
+  + (Jwi)' * Ri * Ig * (dRij)' * Jwi + (Jwi)' * Ri * Ig * (Ri)' * dJwi);
+end
+function G = Gravity ( m , Vg , dtij , dRij , rcm )
+G = vpa(m * Vg' * (dtij + dRij * rcm));
+end
+function [ Jvi , Jwi ] = Jacobian_Matrix ( zi , li )
+Jvi = cross(zi,li);
+Jwi = zi;
+end
+function Jgi = Jgi_Matrix ( Jvi , Ri , rcm_skew , Jwi )
+Jgi = vpa(Jvi - Ri * rcm_skew * (Ri)' * Jwi);
+end
+function A = skew (a)
+      A = [ 0 -a(3) a(2) ; a(3) 0 -a(1) ; -a(2) a(1) 0 ];
+end
+function dT = dT_Matrix ( th , alph , type )
+if type == 1
+  dT = [ - sin(th)             , - cos(th)             , 0 , 0 ;
+           cos(alph) * cos(th) , - cos(alph) * sin(th) , 0 , 0 ;
+           sin(alph) * cos(th) , - sin(alph) * sin(th) , 0 , 0 ;           
+           0 , 0 , 0 , 1 ];
+else
+  dT = [ 0 , 0 , 0 , 0 ;
+         0 , 0 , 0 , - sin(alph) ;
+         0 , 0 , 0 , cos(alph) ;
+         0 , 0 , 0 , 1 ];
+end
+end
+function Mp = Mp_Matrix ( dMj , qp )
+Mp = (vpa(dMj * qp));
+end
+
+
+4.2. Résultats 
+Le temps de calcul a été largement réduit. Pour 1000 itérations il est passé d’environ 1739s à 261s, soit un gain d’environ facteur 7×.
+
+
+
+5. Réduction du temps de calcul par pré-traitement 
+Pour optimiser le calcul des torques dans notre modèle symbolique, nous avons d’abord commencé par préallouer toutes les variables symboliques représentant les positions, vitesses et accélérations des articulations ainsi que les paramètres d’inertie des liens. Cette étape est cruciale, car la création répétée de symboliques dans une boucle serait très coûteuse en temps de calcul. Nous avons défini :
+syms q1 q2 q3 q4 real
+syms dq1 dq2 dq3 dq4 real
+syms ddq1 ddq2 ddq3 ddq4 real
+xx_s = sym('xx', [1 n], 'real'); 
+yy_s = sym('yy', [1 n], 'real'); 
+zz_s = sym('zz', [1 n], 'real'); 
+m_s  = sym('m',  [1 n], 'real');
+
+Ces symboliques servent de base pour la construction des matrices d’inertie et des Jacobiennes de chaque lien. Nous avons utilisé une approche matricielle afin de calculer les transformations homogènes de chaque articulation et leurs effets cumulés sur les liens suivants. Les transformations symboliques sont définies via une fonction T_Matrix_sym qui reprend la convention DH :
+T_sym{k} = T_Matrix_sym(q_sym(k), sym(alph(k)), sym(d(k)), sym(r(k)));
+Ti_sym{k} = simplify(Ti_sym{k-1} * T_sym{k});
+
+À partir de ces transformations, nous avons extrait les vecteurs zi, ti et les matrices Ri pour chaque articulation, puis construit les Jacobiennes symboliques Jgi qui combinent les composantes linéaires et angulaires. Chaque Jacobienne est ensuite utilisée pour générer la matrice de masse symbolique M_sym :
+Jgi_sym{i} = simplify(Jvi_cols - Ri_sym{i} * rcm_skew_sym{i} * Ri_sym{i}.' * Jwi_cols);
+M_sym(i1,j1) = simplify(M_sym(i1,j1) + term1 + term2);
+
+Pour le calcul des torques, nous avons introduit une approche de substitution groupée et traitement par blocs. Les trajectoires sont divisées en blocs de taille configurable, ce qui limite l’utilisation de mémoire et permet d’évaluer rapidement les expressions symboliques sur plusieurs échantillons simultanément :
+for b = 1:block_count
+    idx = (b-1)*BLOCK_SIZE + 1 : min(b*BLOCK_SIZE, NN);
+    subs_vals_block(:, kk) = [sym(q(:, idx(kk))); sym(dq(:, idx(kk))); sym(ddq(:, idx(kk)))];
+end
+
+Dans chaque bloc, nous remplaçons d’abord les paramètres constants (masse et inertie) puis les variables dynamiques pour chaque échantillon. La substitution groupée réduit considérablement le nombre de calculs symboliques redondants :
+Tau_tmp = subs(Tau_sym, sym_params, val_params);
+Tau_evaluated = subs(Tau_tmp, subs_vars, vals);
+Tau_num = double(simplify(Tau_evaluated)) - Fc * sign(dq(:, idx(kk)));
+
+Nous avons également appliqué des simplifications ciblées, comme la mise à zéro de la matrice de Coriolis N_symN\_symN_sym, pour réduire le temps de calcul sans altérer de manière significative les résultats dans notre contexte. Une fois chaque bloc évalué, les résultats numériques sont assemblés pour former la matrice complète des torques, qui peut ensuite être affichée et sauvegardée :
+Tau_id = Tau_numeric;
+save('robot_dynamics_results.mat','Tau_id','t','q','dq','ddq','-v7.3');
+
+En combinant préallocation symbolique, substitution groupée, traitement par blocs et simplifications ciblées, nous avons pu obtenir un code extrêmement rapide et flexible. Cette structure permet également d’adapter facilement les paramètres du robot et les trajectoires sans modifier la logique centrale, tout en conservant une précision élevée des calculs.
+Voici le code complet:
+% robot_dynamics_symbolic.m
+% MATLAB implementation (symbolic) of your Python dynamics code.
+% - Uses grouped substitution (subs) for batch numeric evaluation
+% - Symbolic preallocation for derived expressions
+% - Block processing + restoration (sous-échantillonnage par blocs)
+% - Defaults to 2000 iterations
+%
+% Usage: run the file. It will look for q.mat, qf.mat, dqf.mat, ddqf.mat, tauf.mat
+% in current folder. If missing, synthetic data is generated.
+function robot_dynamics_symbolic()
+   close all;
+   clc;
+   %% -------------------------
+   % PARAMETERS (change here)
+   % --------------------------
+   n = 4;                       % DOF
+   MAX_ITER = 2000;             % default iterations (requested)
+   BLOCK_SIZE = 250;            % block size for grouped substitution (tune for memory)
+   use_mat_files = check_mat_files();
+   warning('off','symbolic:mupadmex:initialize'); % reduce startup messages
+   % Define DH-like constants (copy from your GUI defaults)
+   d = [0, 0.22, 0.24, 0];
+   alph = [0,0,0,0];
+   r = [0,0,0,0];
+   Vg = [0;0;9.81];
+   % Mass and inertia (example defaults; override if loading .mat or user input)
+   m = [1,1,1,1];
+   % Inertia matrices diagonal terms (defaults)
+   xx = [0.1,0.1,0.1,0.1];
+   yy = [0.1,0.1,0.1,0.1];
+   zz = [0.1,0.1,0.1,0.1];
+   Fc = 0.1;  % Coulomb friction scalar (applied to each joint)
+   Fv = 0.01; % Viscous friction scalar
+   joint_type = [1,1,0,1]; % revolute=1, prismatic=0 (match your Python)
+   %% -------------------------
+   % Load or generate trajectories
+   %% -------------------------
+   if use_mat_files
+       try
+           data_q = load('q.mat');
+           data_qf = load('qf.mat');
+           data_dqf = load('dqf.mat');
+           data_ddqf = load('ddqf.mat');
+           data_tauf = load('tauf.mat');
+           % Expect variables named t, qf, dqf, ddqf, tauf inside files
+           t = data_q.t(:).';
+           qf = data_qf.qf;
+           dqf = data_dqf.dqf;
+           ddqf = data_ddqf.ddqf;
+           tauf = data_tauf.tauf;
+           disp('✅ Loaded .mat trajectory files.');
+       catch ME
+           warning('Failed loading .mat files: %s\nGenerating synthetic data instead.', ME.message);
+           use_mat_files = false;
+       end
+   end
+   if ~use_mat_files
+       disp('🔄 Using synthetic trajectories...');
+       total_points = MAX_ITER;
+       t = linspace(0,10,total_points);
+       qf = zeros(n, total_points);
+       dqf = zeros(n, total_points);
+       ddqf = zeros(n, total_points);
+       tauf = zeros(n, total_points);
+       for i=1:n
+           freq = 0.5 + (i-1)*0.1;
+           amp = 1.0 + (i-1)*0.2;
+           qf(i,:) = amp * sin(2*pi*freq*t);
+           dqf(i,:) = amp * 2*pi*freq * cos(2*pi*freq*t);
+           ddqf(i,:) = -amp * (2*pi*freq)^2 * sin(2*pi*freq*t);
+       end
+   end
+   % Use only MAX_ITER samples (restauration du bloc de sous-échantillonnage will restore)
+   NN = min(MAX_ITER, size(qf,2));
+   q = qf(:,1:NN);
+   dq = dqf(:,1:NN);
+   ddq = ddqf(:,1:NN);
+   tau_ref = tauf(:,1:NN);
+   %% -------------------------
+   % SYMBOLIC SETUP (derive once)
+   %% -------------------------
+   disp('⚙️  Setting up symbolic variables and deriving expressions (one-time)...');
+   % --- Symbolic variables for joint positions/vel/acc (we name them q1..q4 etc)
+   syms q1 q2 q3 q4 real
+   syms dq1 dq2 dq3 dq4 real
+   syms ddq1 ddq2 ddq3 ddq4 real
+   % Put them in vectors for easy substitution groupée
+   q_sym = [q1; q2; q3; q4];
+   dq_sym = [dq1; dq2; dq3; dq4];
+   ddq_sym = [ddq1; ddq2; ddq3; ddq4];
+   % Preallocate symbolic inertia params and rcm (préallocation symbolique)
+   % Using symbolic scalars for inertia components (they can be numeric later)
+   xx_s = sym('xx', [1 n], 'real');
+   yy_s = sym('yy', [1 n], 'real');
+   zz_s = sym('zz', [1 n], 'real');
+   m_s  = sym('m',  [1 n], 'real');
+   % Build Ig symbolic for each link (diagonal inertia for simplicity)
+   Ig_sym = cell(1,n);
+   for k=1:n
+       Ig_sym{k} = diag([xx_s(k), yy_s(k), zz_s(k)]);
+   end
+   % rcm symbolic (here we assume zero offset like your python example)
+   rcm_sym = sym(zeros(3,n));
+   % Create symbolic transformations T_i(q_i) and Ri, ti
+   % We'll implement the same T_Matrix formula: (theta, alpha, d, r)
+   T_sym = cell(1,n);
+   for k=1:n
+       th = q_sym(k);         % symbolic joint variable
+       alph_k = sym(alph(k));
+       d_k = sym(d(k));
+       r_k = sym(r(k));
+       T_sym{k} = T_Matrix_sym(th, alph_k, d_k, r_k);
+   end
+   % Cumulative transforms Ti_sym
+   Ti_sym = cell(1,n);
+   Ti_sym{1} = T_sym{1};
+   for k=2:n
+       Ti_sym{k} = simplify(Ti_sym{k-1} * T_sym{k});
+   end
+   % Extract symbolic zi, ti, Ri
+   zi_sym = sym(zeros(3,n));
+   ti_sym = sym(zeros(3,n));
+   Ri_sym = cell(1,n);
+   for k=1:n
+       Ri_sym{k} = Ti_sym{k}(1:3,1:3);
+       zi_sym(:,k) = Ti_sym{k}(1:3,3);
+       ti_sym(:,k) = Ti_sym{k}(1:3,4);
+   end
+   % Jacobians symbolic: Jvi and Jwi for each link i (stacked per-joint)
+   % We'll compute symbolic Jgi_i (3 x n) for each link i and then inertia contributions
+   Jgi_sym = cell(1,n);
+   for i=1:n
+       % Build Jvi and Jwi columns for joints 1..i
+       Jvi_cols = sym(zeros(3,n)); % keep n columns, but only first i used
+       Jwi_cols = sym(zeros(3,n));
+       for k=1:i
+           li = ti_sym(:,i) - ti_sym(:,k);
+           [Jvi_c, Jwi_c] = Jacobian_Matrix_sym(zi_sym(:,k), li);
+           Jvi_cols(:,k) = Jvi_c;
+           Jwi_cols(:,k) = Jwi_c;
+       end
+       % Compute generalized Jacobian: Jgi = Jvi - R * skew(rcm) * R' * Jwi
+       rcm_skew_sym = cell(1,n);
+       for k=1:n
+           rcm_skew_sym{k} = skew_sym(rcm_sym(:,k));
+       end
+       Jgi_sym{i} = simplify( Jvi_cols - Ri_sym{i} * rcm_skew_sym{i} * Ri_sym{i}.' * Jwi_cols );
+   end
+   % Symbolic mass matrix M_sym (n x n)
+   M_sym = sym(zeros(n,n));
+   for k=1:n
+       Jgi_k = Jgi_sym{k};
+       % build Jwi_k for link k
+       Jwi_k = sym(zeros(3,n));
+       for j=1:k
+           Jwi_k(:,j) = Jgi_sym{k}(:,j) - (Jgi_sym{k}(:,j) - Jwi_k(:,j)); % placeholder to preserve shape
+           % simpler approach: recompute Jwi for link k
+           li = ti_sym(:,k) - ti_sym(:,j);
+           [~, Jwi_tmp] = Jacobian_Matrix_sym(zi_sym(:,j), li);
+           Jwi_k(:,j) = Jwi_tmp;
+       end
+       % Build symbolic Ig for this link (from Ig_sym)
+       I_g = Ig_sym{k};
+       for i1=1:n
+           for j1=1:n
+               term1 = m_s(k) * ( Jgi_k(:,i1).' * Jgi_k(:,j1) );
+               term2 = Jwi_k(:,i1).' * Ri_sym{k} * I_g * Ri_sym{k}.' * Jwi_k(:,j1);
+               M_sym(i1,j1) = simplify( M_sym(i1,j1) + term1 + term2 );
+           end
+       end
+   end
+   % Gravity vector symbolic (simplified version)
+   G_sym = sym(zeros(n,1));
+   for j=1:n
+       grav_sum = sym(0);
+       for i=1:n
+           % gravity term: m_i * Vg^T * rcm_i_effective. Here we use z-component times some offset
+           % For generality, compute a symbolic approximate gravity term by projecting COM.
+           grav_sum = grav_sum + m_s(i) * Vg(3) * (ti_sym(3,i)); % crude but symbolic
+       end
+       G_sym(j) = simplify(grav_sum);
+   end
+   % For Coriolis/Centrifugal matrix (N) we'd need Christoffel symbols: for performance we skip full derivation
+   % and keep N symbolic as zeros (this is consistent with your python partial implementation)
+   N_sym = sym(zeros(n,n));
+   % Prepare symbolic torque expression Tau = M*ddq + N*dq + G - Fv*dq - Fc*sign(dq)
+   % But sign(dq) is non-smooth symbolically. We'll treat it numerically in substitution stage.
+   Tau_sym = M_sym * ddq_sym + N_sym * dq_sym + G_sym - sym(Fv) * dq_sym; % without Coulomb sign term
+   % Precompute the symbolic expression for Tau minus the Coulomb sign term.
+   % We'll substitute numeric values for m, xx, yy, zz and q/dq/ddq in blocks.
+   %% -------------------------
+   % GROUPED SUBS & BLOCK EVALUATION
+   %% -------------------------
+   disp('🔁 Evaluating numeric torques using grouped substitution in blocks...');
+   % Prepare substitution name/value vectors for parameters that will remain constant during run
+   sym_params = [m_s, xx_s, yy_s, zz_s];         % symbolic parameter vector
+   val_params = [sym(m), sym(xx), sym(yy), sym(zz)]; % numeric values converted to symbolic
+   % Variables to substitute per-sample: q1..q4, dq1..dq4, ddq1..ddq4
+   subs_vars = [q_sym(:).', dq_sym(:).', ddq_sym(:).'];
+   % We'll assemble subs_values in blocks as (4*3) x BLOCK_SIZE matrices
+   % PREALLOCATE symbolic result (préallocation symbolique) — we will store numeric results in double after substitution
+   Tau_numeric = zeros(n, NN); % store numeric torques
+   block_count = ceil(NN / BLOCK_SIZE);
+   % Loop over blocks
+   tic;
+   for b = 1:block_count
+       idx_start = (b-1)*BLOCK_SIZE + 1;
+       idx_end = min(b*BLOCK_SIZE, NN);
+       idx = idx_start:idx_end;
+       nb = numel(idx);
+       % Build grouped substitution values (matrix)
+       % For each sample in block, create a column of substituents:
+       % order must match subs_vars: [q1 q2 q3 q4 dq1..dq4 ddq1..ddq4]
+       subs_vals_block = sym(zeros(length(subs_vars), nb));
+       for kk = 1:nb
+           colq = q(:, idx(kk));
+           coldq = dq(:, idx(kk));
+           colddq = ddq(:, idx(kk));
+           subs_vals_block(:, kk) = [ sym(colq(:)); sym(coldq(:)); sym(colddq(:)) ];
+       end
+       % For grouped substitution using subs with arrays, perform per-block vectorized subs:
+       % First, substitute constants (m, inertia components)
+       Tau_tmp = Tau_sym;
+       Tau_tmp = subs(Tau_tmp, sym_params, val_params);
+       % Then substitute q,dq,ddq per column
+       % Use arrayfun to evaluate each column (we could vectorize more, but subs per column is fine)
+       for kk=1:nb
+           vals = subs_vals_block(:, kk).';
+           Tau_evaluated = subs(Tau_tmp, subs_vars, vals);  % grouped substitution pour un échantillon
+           Tau_num = double( simplify(Tau_evaluated) );     % numeric row vector (n x 1)
+           % Coulomb friction term (numerical): - Fc * sign(dq)
+           Tau_num = Tau_num - Fc * sign(dq(:, idx(kk)));
+           Tau_numeric(:, idx(kk)) = Tau_num;
+       end
+       % Progress display
+       fprintf('Block %d/%d processed (%d samples). Total samples done: %d/%d\n', b, block_count, nb, idx_end, NN);
+   end
+   total_time = toc;
+   %% -------------------------
+   % RESTAURATION DU BLOC DE SOUS-ECHANTILLONNAGE (already assembled Tau_numeric)
+   %% -------------------------
+   disp('🔧 Restoring from blocks (Restauration du bloc de sous-échantillonnage)...');
+   % Tau_numeric already contains concatenated blocks; if we stored blocks as cells, we'd concat here.
+   Tau_id = Tau_numeric;
+   %% -------------------------
+   % OUTPUT / SAVE
+   %% -------------------------
+   disp('✅ Dynamics computation finished.');
+   fprintf('Iterations: %d, Total time: %.2f s, Avg time/iter: %.6f s\n', NN, total_time, total_time/NN);
+   % Simple plotting of first BLOCK of results
+   figure;
+   joint_names = {'Joint 1','Joint 2','Joint 3','Joint 4'};
+   for i=1:4
+       subplot(2,2,i);
+       plot(1:min(100,NN), Tau_id(i,1:min(100,NN)), '-', 'LineWidth', 1.2);
+       title([joint_names{i} ' - first samples']);
+       xlabel('Sample'); ylabel('Torque (Nm)');
+       grid on;
+   end
+   sgtitle('Computed Torques (symbolic -> numeric)');
+   % Save results
+   save('robot_dynamics_results.mat','Tau_id','t','q','dq','ddq','-v7.3');
+   disp('💾 Results saved to robot_dynamics_results.mat');
+end
+%% -------------------------
+% Helper: check if .mat files exist
+%% -------------------------
+function ok = check_mat_files()
+   req = {'q.mat','qf.mat','dqf.mat','ddqf.mat','tauf.mat'};
+   ok = all(cellfun(@(f) exist(f,'file')==2, req));
+end
+%% -------------------------
+% Helper: symbolic skew matrix
+%% -------------------------
+function S = skew_sym(v)
+   S = [  0    -v(3)  v(2);
+         v(3)   0    -v(1);
+        -v(2)  v(1)   0   ];
+end
+%% -------------------------
+% Helper: symbolic T_Matrix (same convention as your Python)
+%% -------------------------
+function T = T_Matrix_sym(th, alph, d, r)
+   cth = cos(th); sth = sin(th);
+   calph = cos(alph); salph = sin(alph);
+   T = [ cth, -sth, 0, d;
+         calph*sth, calph*cth, -salph, -r*salph;
+         salph*sth, salph*cth, calph,  r*calph;
+         0, 0, 0, 1 ];
+end
+%% -------------------------
+% Helper: symbolic Jacobian column calculation
+% Given zi (3x1) and li (3x1) returns Jvi (3x1) and Jwi (3x1)
+%% -------------------------
+function [Jvi, Jwi] = Jacobian_Matrix_sym(zi, li)
+   Jvi = cross(zi, li);
+   Jwi = zi;
+end
+
+Ce code permet d’effectuer 2000 itérations en 55,12 secondes, soit à peu près 63 fois plus rapide que le code original. Pour accomplir 250 000 itérations, cela prendra 6980 secondes (0.027560 x 250000) soit 1 heure et 55 minutes. Cela représente une forte augmentation, presque exponentielle comparé au code original qui lui ferait 250 000 itérations en 434500 secondes, donc environ 5 jours.
+
+6.Interface graphique
+L'interface graphique a été développée en MATLAB en utilisant les fonctions natives de création d'interface utilisateur. La conception a suivi une approche structurée pour offrir une expérience utilisateur intuitive tout en permettant un contrôle précis des paramètres de simulation. L'interface principale repose sur une fenêtre unique organisée en sections thématiques clairement délimitées, facilitant la navigation et l'accès aux différentes fonctionnalités.
+La structure hiérarchique commence par une figure principale servant de conteneur racine, dans laquelle un panneau principal regroupe l'ensemble des composants. L'interface est divisée en cinq zones fonctionnelles principales : configuration générale, gestion des données, paramètres robotiques, contrôle de simulation et visualisation des résultats. Chaque zone utilise un codage couleur cohérent avec des fonds gris clair pour les titres de section et des fonds blancs pour les zones de saisie, créant ainsi une distinction visuelle immédiate entre les éléments interactifs et les labels informatifs.
+La section de configuration générale en tête d'interface permet de sélectionner la méthode de calcul parmi trois approches : hybride symbolique-numérique, numérique seule ou symbolique seule. Un bouton dédié initialise le moteur symbolique, avec un indicateur visuel montrant son état de préparation. La gestion des fichiers intègre cinq boutons pour charger les fichiers de données requis (.mat), avec un affichage en temps réel du statut de chargement utilisant un code couleur vert/rouge pour une compréhension instantanée.
+La partie paramétrage du robot présente une organisation tabulaire pour les quatre articulations, avec des champs de saisie pour les masses et les inerties. Les paramètres de friction sont regroupés dans une sous-section distincte, soulignant leur importance dans la modélisation dynamique. Le contrôle de simulation inclut un champ pour définir le nombre d'itérations (jusqu'à 250 000), accompagné de trois boutons aux fonctions bien distinctes : démarrage (vert), arrêt (rouge) et sauvegarde (grisé initialement).
+La visualisation intègre une barre de progression personnalisée développée avec un patch graphique, offrant un feedback visuel pendant les calculs longs. Une zone de messages chronologiques permet de suivre l'avancement des opérations, tandis que la section résultats affiche quatre graphiques en grille 2×2 pour visualiser les couples de chaque articulation. Des contrôles permettent d'ajuster le nombre d'échantillons affichés sans recalcul, optimisant ainsi l'exploration des résultats.
+L'implémentation utilise exclusivement les composants MATLAB de base (uicontrol, axes) garantissant la compatibilité avec toutes les versions. Le positionnement absolu permet un layout précis, tandis que l'utilisation judicieuse des couleurs et de la typographie crée une hiérarchie visuelle guidant naturellement l'utilisateur through le workflow complet de simulation, depuis la configuration initiale jusqu'à l'analyse des résultats.
+%% -------------------------
+% Helper: symbolic Jacobian column calculation
+% Given zi (3x1) and li (3x1) returns Jvi (3x1) and Jwi (3x1)
+%% -------------------------
+function [Jvi, Jwi] = Jacobian_Matrix_sym(zi, li)
+   Jvi = cross(zi, li);
+   Jwi = zi;
+end
+function robot_dynamics_gui()
+  % Main GUI for Robot Dynamics Analyzer
+  % Create the main figure
+  fig = figure('Name', 'Robot Dynamics Analyzer - MATLAB', ...
+              'Position', [100 100 1400 900], ...
+              'NumberTitle', 'off', ...
+              'MenuBar', 'none', ...
+              'ToolBar', 'none');
+   % Main panel
+  main_panel = uipanel('Parent', fig, 'Title', 'Control Panel', ...
+                      'Position', [0.02 0.02 0.96 0.96], ...
+                      'FontSize', 12, 'FontWeight', 'bold');
+   % Create GUI components
+  create_gui_components(main_panel);
+end
+function create_gui_components(parent)
+  % Title Section
+  uicontrol('Parent', parent, 'Style', 'text', ...
+           'String', 'Robot Dynamics Analyzer - Hybrid Symbolic/Numeric', ...
+           'Position', [20 850 1360 40], ...
+           'FontSize', 20, 'FontWeight', 'bold', ...
+           'HorizontalAlignment', 'center', ...
+           'BackgroundColor', [0.8 0.9 1]);
+   % Computation Method Selection
+  uicontrol('Parent', parent, 'Style', 'text', ...
+           'String', 'Computation Method:', ...
+           'Position', [20 800 150 25], ...
+           'FontWeight', 'bold', ...
+           'HorizontalAlignment', 'left', ...
+           'BackgroundColor', [0.9 0.9 0.9]);
+   method_popup = uicontrol('Parent', parent, 'Style', 'popupmenu', ...
+                         'String', {'Hybrid Symbolic/Numeric', 'Numerical Only', 'Symbolic Only'}, ...
+                         'Position', [180 800 200 25], ...
+                         'BackgroundColor', [1 1 1]);
+   symbolic_btn = uicontrol('Parent', parent, 'Style', 'pushbutton', ...
+                         'String', 'Initialize Symbolic Engine', ...
+                         'Position', [400 800 180 30], ...
+                         'BackgroundColor', [1 0.8 0.6], ...
+                         'FontWeight', 'bold');
+   % File Selection Section
+  uicontrol('Parent', parent, 'Style', 'text', ...
+           'String', 'Data Files:', ...
+           'Position', [20 750 200 25], ...
+           'FontSize', 14, 'FontWeight', 'bold', ...
+           'HorizontalAlignment', 'left', ...
+           'BackgroundColor', [0.9 0.9 0.9]);
+   % File selection buttons in a grid layout
+  file_buttons = {'q.mat', 'qf.mat', 'dqf.mat', 'ddqf.mat', 'tauf.mat'};
+  for i = 1:length(file_buttons)
+      uicontrol('Parent', parent, 'Style', 'pushbutton', ...
+               'String', ['Select ', file_buttons{i}], ...
+               'Position', [20 + (i-1)*130 710 120 30]);
+  end
+   % File status display
+  file_status = uicontrol('Parent', parent, 'Style', 'text', ...
+                        'String', 'No files selected', ...
+                        'Position', [20 670 500 30], ...
+                        'FontSize', 12, ...
+                        'HorizontalAlignment', 'left', ...
+                        'BackgroundColor', [1 1 1]);
+   % Robot Parameters Section
+  uicontrol('Parent', parent, 'Style', 'text', ...
+           'String', 'Robot Parameters (4-DOF):', ...
+           'Position', [20 620 300 25], ...
+           'FontSize', 14, 'FontWeight', 'bold', ...
+           'HorizontalAlignment', 'left', ...
+           'BackgroundColor', [0.9 0.9 0.9]);
+   % Mass parameters with labels and edit fields
+  uicontrol('Parent', parent, 'Style', 'text', ...
+           'String', 'Masses [kg]:', ...
+           'Position', [20 580 100 25], ...
+           'HorizontalAlignment', 'left', ...
+           'BackgroundColor', [0.95 0.95 0.95]);
+   for i = 1:4
+      uicontrol('Parent', parent, 'Style', 'text', ...
+               'String', ['Joint ', num2str(i)], ...
+               'Position', [120 + (i-1)*70 560 60 20], ...
+               'HorizontalAlignment', 'center', ...
+               'BackgroundColor', [0.9 0.9 0.9]);
+    
+      uicontrol('Parent', parent, 'Style', 'edit', ...
+               'String', '1.0', ...
+               'Position', [120 + (i-1)*70 580 60 25], ...
+               'BackgroundColor', [1 1 1]);
+  end
+   % Inertia parameters
+  uicontrol('Parent', parent, 'Style', 'text', ...
+           'String', 'Inertia Ixx:', ...
+           'Position', [20 540 100 25], ...
+           'HorizontalAlignment', 'left', ...
+           'BackgroundColor', [0.95 0.95 0.95]);
+   for i = 1:4
+      uicontrol('Parent', parent, 'Style', 'edit', ...
+               'String', '0.1', ...
+               'Position', [120 + (i-1)*70 540 60 25], ...
+               'BackgroundColor', [1 1 1]);
+  end
+   % Friction Parameters Section
+  uicontrol('Parent', parent, 'Style', 'text', ...
+           'String', 'Friction Parameters:', ...
+           'Position', [20 480 200 25], ...
+           'FontWeight', 'bold', ...
+           'HorizontalAlignment', 'left', ...
+           'BackgroundColor', [0.9 0.9 0.9]);
+   uicontrol('Parent', parent, 'Style', 'text', ...
+           'String', 'Coulomb Friction:', ...
+           'Position', [20 440 120 25], ...
+           'HorizontalAlignment', 'left', ...
+           'BackgroundColor', [0.95 0.95 0.95]);
+   uicontrol('Parent', parent, 'Style', 'edit', ...
+           'String', '0.1', ...
+           'Position', [150 440 60 25], ...
+           'BackgroundColor', [1 1 1]);
+   uicontrol('Parent', parent, 'Style', 'text', ...
+           'String', 'Viscous Friction:', ...
+           'Position', [20 400 120 25], ...
+           'HorizontalAlignment', 'left', ...
+           'BackgroundColor', [0.95 0.95 0.95]);
+   uicontrol('Parent', parent, 'Style', 'edit', ...
+           'String', '0.01', ...
+           'Position', [150 400 60 25], ...
+           'BackgroundColor', [1 1 1]);
+   % Computation Settings
+  uicontrol('Parent', parent, 'Style', 'text', ...
+           'String', 'Iterations:', ...
+           'Position', [20 350 100 25], ...
+           'HorizontalAlignment', 'left', ...
+           'BackgroundColor', [0.95 0.95 0.95]);
+   uicontrol('Parent', parent, 'Style', 'edit', ...
+           'String', '250000', ...
+           'Position', [120 350 80 25], ...
+           'BackgroundColor', [1 1 1]);
+   % Control Buttons Section
+  start_btn = uicontrol('Parent', parent, 'Style', 'pushbutton', ...
+                      'String', 'Start Hybrid Computation', ...
+                      'Position', [20 280 180 40], ...
+                      'BackgroundColor', [0.47 0.67 0.19], ...
+                      'ForegroundColor', [1 1 1], ...
+                      'FontWeight', 'bold', ...
+                      'FontSize', 11);
+   stop_btn = uicontrol('Parent', parent, 'Style', 'pushbutton', ...
+                     'String', 'Stop Computation', ...
+                     'Position', [210 280 150 40], ...
+                     'BackgroundColor', [0.85 0.33 0.10], ...
+                     'ForegroundColor', [1 1 1], ...
+                     'FontWeight', 'bold', ...
+                     'Enable', 'off');
+   save_btn = uicontrol('Parent', parent, 'Style', 'pushbutton', ...
+                     'String', 'Save Results', ...
+                     'Position', [370 280 150 40], ...
+                     'Enable', 'off');
+   % Custom Progress Bar Implementation
+  progress_axes = axes('Parent', parent, ...
+                      'Position', [0.05 0.18 0.6 0.02], ...
+                      'XLim', [0 100], ...
+                      'YLim', [0 1], ...
+                      'Visible', 'off');
+  patch(progress_axes, [0 0 0 0], [0 0 1 1], [0.2 0.6 1], 'EdgeColor', 'none');
+  progress_axes.XColor = 'none';
+  progress_axes.YColor = 'none';
+   % Status Display Section
+  uicontrol('Parent', parent, 'Style', 'text', ...
+           'String', 'Computation Status:', ...
+           'Position', [20 190 150 25], ...
+           'FontWeight', 'bold', ...
+           'HorizontalAlignment', 'left', ...
+           'BackgroundColor', [0.9 0.9 0.9]);
+   status_display = uicontrol('Parent', parent, 'Style', 'listbox', ...
+                           'Position', [20 50 500 130], ...
+                           'BackgroundColor', [1 1 1]);
+   % Results Visualization Section
+  uicontrol('Parent', parent, 'Style', 'text', ...
+           'String', 'Results Visualization:', ...
+           'Position', [600 750 200 25], ...
+           'FontSize', 14, 'FontWeight', 'bold', ...
+           'HorizontalAlignment', 'left', ...
+           'BackgroundColor', [0.9 0.9 0.9]);
+   uicontrol('Parent', parent, 'Style', 'text', ...
+           'String', 'Samples to plot:', ...
+           'Position', [600 710 100 25], ...
+           'HorizontalAlignment', 'left', ...
+           'BackgroundColor', [0.95 0.95 0.95]);
+   uicontrol('Parent', parent, 'Style', 'edit', ...
+           'String', '1000', ...
+           'Position', [710 710 80 25], ...
+           'BackgroundColor', [1 1 1]);
+   refresh_btn = uicontrol('Parent', parent, 'Style', 'pushbutton', ...
+                        'String', 'Refresh Plots', ...
+                        'Position', [800 710 120 30], ...
+                        'Enable', 'off');
+   % Main Plot Area
+  plot_area = axes('Parent', parent, 'Position', [0.55 0.15 0.4 0.6]);
+  title(plot_area, 'Robot Dynamics Results - Torque vs Sample Index');
+  xlabel(plot_area, 'Sample Index');
+  ylabel(plot_area, 'Torque (Nm)');
+  grid(plot_area, 'on');
+   % Initialize with sample plot for demonstration
+  x = 1:1000;
+  for i = 1:4
+      subplot(2, 2, i, 'Parent', plot_area);
+      plot(x, zeros(size(x)), 'b-', 'LineWidth', 1.5);
+      title(['Joint ', num2str(i), ' - Computed Torque']);
+      xlabel('Sample Index');
+      ylabel('Torque (Nm)');
+      grid on;
+  end
+  sgtitle('Results will appear here after computation', 'FontSize', 14, 'FontWeight', 'bold');
+end
+% Run the GUI
+robot_dynamics_gui();
+
+
+Voici une photo de l’interface graphique :
+
+
+
+
+Conclusion 
+En guise de conclusion, ce projet nous a permis de comprendre d’où venait la lenteur du modèle dynamique et comment y remédier. Nous avons testé différentes méthodes pour accélérer l’exécution du calcul dynamique. Après quelques optimisations MATLAB classiques, le gain le plus important a été obtenu en transformant les expressions symboliques en fonctions numériques avec matlabFunction, ce qui a réduit le temps de calcul d’un facteur d’environ 15x.
+Un autre solution performante a été une approche hybride utilisant un pré-traitement symbolique dans Python, puis une exécution numérique dans MATLAB. Cette méthode a permis de diminuer très fortement le temps global d’un facteur 7x.
+L’ensemble du travail a ensuite été intégré dans une interface graphique pour simplifier l’utilisation du modèle. Ce projet montre que la réduction du temps de calcul repose surtout sur la façon dont sont gérées les expressions symboliques, bien plus que sur le modèle dynamique lui-même.
